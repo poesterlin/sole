@@ -417,6 +417,52 @@ button { font-family: inherit; }
 .day-label { margin: 0; color: var(--sole-faded); font-size: 11px; font-weight: 800; letter-spacing: 0.2em; text-transform: uppercase; }
 .edit { color: var(--sole-accent-deep); font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
 .slots { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+/* Favorites share the dial. */
+.dial-grid + .favorites {
+	margin-top: 24px;
+	padding-top: 22px;
+	border-top: 1px solid rgba(29, 21, 14, 0.12);
+}
+.slots.playlists {
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+	gap: 0 24px;
+	max-height: 260px;
+	overflow-y: auto;
+	margin: 8px 0 -8px;
+}
+.playlists .slot { border: 0; gap: 12px; padding: 8px 0; }
+.playlist-cover { object-fit: cover; border-radius: 6px; flex: none; }
+.playlist-cover, .playlists .turntable {
+	width: 36px;
+	height: 36px;
+	box-shadow: 0 3px 5px rgba(29, 21, 14, 0.16);
+}
+.playlists .turntable::after {
+	content: '';
+	width: 44%;
+	aspect-ratio: 1;
+	border-radius: 50%;
+	background: radial-gradient(circle, var(--sole-cream) 1px, var(--sole-accent) 1.5px);
+}
+.playlists li:nth-child(even) .turntable::after {
+	background: radial-gradient(circle, var(--sole-cream) 1px, var(--sole-gold) 1.5px);
+}
+.playlists .slot-name { white-space: normal; overflow-wrap: anywhere; }
+.playlist-play {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 32px;
+	height: 32px;
+	border-radius: 50%;
+	background: var(--sole-ink);
+	color: var(--sole-cream);
+}
+.playlist-play svg { width: 18px; height: 18px; }
+.playlists .slot:is(:hover, :focus-visible) { background: transparent; color: var(--sole-accent-deep); }
+.playlists .slot:is(:hover, :focus-visible) .playlist-play { background: var(--sole-accent-deep); }
+.playlists .slot:focus-visible { outline-offset: -2px; }
+.playlists .slot:disabled { cursor: wait; opacity: 0.65; }
 .slot {
 	display: flex;
 	width: 100%;
@@ -489,6 +535,9 @@ class SolePlayerCard extends HTMLElement {
 			covers: {},
 			timezone: ''
 		};
+		this._playlists = [];
+		this._playlistError = '';
+		this._playlistRequest = null;
 		this._selectedId = null;
 		this._track = { key: '', loading: false, data: null };
 		this._trackBusy = null;
@@ -533,6 +582,7 @@ class SolePlayerCard extends HTMLElement {
 		this._config = {
 			show_volume: true,
 			show_schedules: true,
+			show_playlists: true,
 			name: '',
 			accent: '',
 			sole_url: '',
@@ -540,6 +590,9 @@ class SolePlayerCard extends HTMLElement {
 			sole_token_entity: '',
 			...config
 		};
+		this._playlistRequest = null;
+		this._playlists = [];
+		this._playlistError = '';
 		this._sole.loaded = false;
 		this._signature = '';
 		this._render(true);
@@ -548,6 +601,7 @@ class SolePlayerCard extends HTMLElement {
 
 	set hass(hass) {
 		this._hass = hass;
+		if (this._playlistsEnabled() && !this._playlistRequest) void this._refreshPlaylists();
 		if (this._soleEnabled() && !this._sole.loaded && !this._sole.loading) {
 			void this._refreshSole();
 		}
@@ -574,7 +628,7 @@ class SolePlayerCard extends HTMLElement {
 	}
 
 	getCardSize() {
-		return this._soleEnabled() ? 12 : 6;
+		return (this._soleEnabled() ? 12 : 6) + (this._playlistsEnabled() ? 4 : 0);
 	}
 
 	_state() {
@@ -619,6 +673,8 @@ class SolePlayerCard extends HTMLElement {
 
 	_soleSignature() {
 		return JSON.stringify({
+			playlists: this._playlistsEnabled() ? this._playlists : null,
+			playlistError: this._playlistError,
 			loading: this._sole.loading,
 			loaded: this._sole.loaded,
 			error: this._sole.error,
@@ -634,7 +690,34 @@ class SolePlayerCard extends HTMLElement {
 		});
 	}
 
+	_playlistsEnabled() {
+		return Boolean(this._config?.show_playlists !== false && this._soleBase() && this._soleToken());
+	}
+
+	async _refreshPlaylists() {
+		if (!this._playlistsEnabled() || this._playlistRequest?.pending) return;
+		const request = { pending: true };
+		this._playlistRequest = request;
+		try {
+			const response = await fetch(`${this._soleBase()}/api/liked-playlists`, {
+				headers: { Authorization: `Bearer ${this._soleToken()}` },
+				cache: 'no-store'
+			});
+			if (!response.ok) throw new Error();
+			const { playlists } = await response.json();
+			if (request !== this._playlistRequest) return;
+			this._playlists = playlists;
+			this._playlistError = '';
+		} catch {
+			if (request !== this._playlistRequest) return;
+			this._playlistError = 'Could not load liked playlists.';
+		}
+		request.pending = false;
+		this._render(false);
+	}
+
 	async _refreshSole() {
+		void this._refreshPlaylists();
 		if (!this._soleEnabled() || this._sole.loading) return;
 		this._sole.loading = true;
 		this._sole.error = '';
@@ -697,19 +780,22 @@ class SolePlayerCard extends HTMLElement {
 	}
 
 	async _playSole(selection) {
-		if (!this._soleEnabled() || this._soleBusy) return;
+		const playlist = selection.body.playlistId !== undefined;
+		if (this._soleBusy || !(playlist ? this._playlistsEnabled() : this._soleEnabled())) return;
+		this._playlistNotice = playlist;
 		this._soleBusy = selection.key;
 		this._soleNotice = '';
 		this._soleNoticeError = false;
 		this._render(false);
 		try {
-			const response = await fetch(`${this._soleBase()}/api/play-vibe`, {
+			const endpoint = playlist ? 'liked-playlists' : 'play-vibe';
+			const response = await fetch(`${this._soleBase()}/api/${endpoint}`, {
 				method: 'POST',
 				headers: {
 					Authorization: `Bearer ${this._soleToken()}`,
 					'Content-Type': 'application/json'
 				},
-				body: JSON.stringify({ ...selection.body, continuous: true })
+				body: JSON.stringify(playlist ? selection.body : { ...selection.body, continuous: true })
 			});
 			const json = await response.json().catch(() => ({}));
 			if (!response.ok) {
@@ -887,8 +973,11 @@ class SolePlayerCard extends HTMLElement {
 			return;
 		}
 		this._signature = signature;
+		const scrollTop = this.shadowRoot.querySelector('.playlists')?.scrollTop;
 		const accent = this._config.accent ? ` style="--sole-accent:${esc(this._config.accent)}"` : '';
 		this.shadowRoot.innerHTML = `<style>${STYLES}</style><div class="sole"${accent}>${this._deckMarkup(state, attributes)}${this._dialMarkup()}</div>`;
+		const list = this.shadowRoot.querySelector('.playlists');
+		if (list && scrollTop) list.scrollTop = scrollTop;
 		this._updateProgress();
 	}
 
@@ -999,8 +1088,29 @@ class SolePlayerCard extends HTMLElement {
 			</div>`;
 	}
 
+	_playlistMarkup(standalone = false) {
+		if (!this._playlistsEnabled()) return '';
+		const rows = this._playlists.map(({ id, name, cover }) => {
+			const image = this._cover(cover);
+			return `
+			<li><button type="button" class="slot" data-action="play-playlist" data-id="${esc(id)}"
+				aria-label="Play ${esc(name)}" ${this._soleBusy ? 'disabled' : ''}>
+				${image ? `<img class="playlist-cover" src="${esc(image)}" alt="">` : '<span class="turntable" aria-hidden="true"></span>'}
+				<span class="slot-name">${esc(name)}</span>
+				${this._soleBusy === `playlist-${id}` ? '<span class="now">Starting…</span>' : `<span class="playlist-play">${ICONS.play}</span>`}
+			</button></li>`;
+		}).join('');
+		if (!rows && !this._playlistError) return '';
+		return `<div class="${standalone ? 'dial' : 'favorites'}">
+			<p class="day-label">Liked playlists</p>
+			${rows ? `<ul class="slots playlists">${rows}</ul>` : ''}
+			${this._playlistError ? `<p class="note error">${esc(this._playlistError)}</p>` : ''}
+			${this._playlistNotice && this._soleNotice ? `<p class="note ${this._soleNoticeError ? 'error' : 'ok'}">${esc(this._soleNotice)}</p>` : ''}
+		</div>`;
+	}
+
 	_dialMarkup() {
-		if (this._config?.show_schedules === false || !this._soleBase()) return '';
+		if (this._config?.show_schedules === false || !this._soleBase()) return this._playlistMarkup(true);
 		if (!this._soleToken()) {
 			return `<div class="dial"><p class="eyebrow">Sole</p><p class="note error">Add a Sole playback key to show schedules.</p></div>`;
 		}
@@ -1032,7 +1142,7 @@ class SolePlayerCard extends HTMLElement {
 					.join('')
 			: '<div class="disc round"></div>';
 
-		const startingSelected = busy && this._soleBusy !== 'picks';
+		const startingSelected = busy && !this._playlistNotice && this._soleBusy !== 'picks';
 		const startingPicks = this._soleBusy === 'picks';
 
 		return `
@@ -1054,7 +1164,7 @@ class SolePlayerCard extends HTMLElement {
 							${selected ? `<button type="button" class="pill secondary" data-action="play-picks" title="Play the clusters saved on Sole’s Vibe page" ${busy || !picks.length ? 'disabled' : ''}>${startingPicks ? 'Starting…' : 'Play saved mix'}</button>` : ''}
 							${this._selectedId !== null ? `<button type="button" class="follow" data-action="follow" ${busy ? 'disabled' : ''}>Back to now</button>` : ''}
 						</div>
-						${this._soleNotice ? `<p class="note ${this._soleNoticeError ? 'error' : 'ok'}">${esc(this._soleNotice)}</p>` : ''}
+						${!this._playlistNotice && this._soleNotice ? `<p class="note ${this._soleNoticeError ? 'error' : 'ok'}">${esc(this._soleNotice)}</p>` : ''}
 						${this._sole.error ? `<p class="note error">${esc(this._sole.error)}</p>` : ''}
 					</div>
 					<div style="min-width:0">
@@ -1078,6 +1188,7 @@ class SolePlayerCard extends HTMLElement {
 						}
 					</div>
 				</div>
+				${this._playlistMarkup()}
 			</div>`;
 	}
 
@@ -1120,6 +1231,11 @@ class SolePlayerCard extends HTMLElement {
 		} else if (action === 'mute') {
 			this._call('volume_mute', {
 				is_volume_muted: this._state()?.attributes?.is_volume_muted !== true
+			});
+		} else if (action === 'play-playlist') {
+			const playlist = this._playlists.find((item) => item.id === target.dataset.id);
+			if (playlist) void this._playSole({
+				key: `playlist-${playlist.id}`, body: { playlistId: playlist.id }, label: playlist.name
 			});
 		} else if (action === 'select-slot') {
 			const id = Number(target.dataset.id);

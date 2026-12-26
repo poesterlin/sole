@@ -26,6 +26,8 @@ describe.skipIf(!url)('playback settings with a fake Music Assistant', () => {
 					const { message_id, command, args } = JSON.parse(String(message));
 					let result: unknown;
 					if (command === 'auth') result = { authenticated: true };
+					else if (command === 'music/playlists/library_items')
+						result = args.favorite ? [{ item_id: 42, name: 'Evening', favorite: true }] : [];
 					else if (command === 'players/all')
 						result = [
 							{
@@ -172,6 +174,26 @@ describe.skipIf(!url)('playback settings with a fake Music Assistant', () => {
 		await stopRadio('queue_kitchen');
 		expect((await getRadioSession('queue_kitchen'))?.enabled).toBe(false);
 		expect(plays).toHaveLength(0);
+	});
+
+	test('lists favorites and only replaces the default queue for a current favorite', async () => {
+		const { GET, POST } = await import('../../routes/api/liked-playlists/+server');
+		const response = await GET({} as Parameters<typeof GET>[0]);
+		expect(await response.json()).toEqual({ playlists: [{ id: '42', name: 'Evening' }] });
+		const play = (playlistId: string) => {
+			const request = new Request('http://localhost/api/liked-playlists', {
+				method: 'POST',
+				body: JSON.stringify({ playlistId })
+			});
+			return POST({ request } as Parameters<typeof POST>[0]);
+		};
+		expect((await play('library://track/42')).status).toBe(400);
+		expect((await play('43')).status).toBe(404);
+		expect(plays).toHaveLength(0);
+		expect((await play('42')).status).toBe(200);
+		expect(plays).toEqual([
+			{ queue_id: 'queue_kitchen', option: 'replace', media: ['library://playlist/42'] }
+		]);
 	});
 
 	test('playback query rejects unknown, blank, and duplicate targets without sending playback', async () => {

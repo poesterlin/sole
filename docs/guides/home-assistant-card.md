@@ -35,7 +35,7 @@ entity: media_player.living_room
 The entity is the Music Assistant player you already use. To find its id, open
 **Developer tools → States** and search for `media_player.`.
 
-## Add Sole schedules
+## Add Sole schedules and liked playlists
 
 Create an **external playback** key in Sole under **Manage → API keys**, then add
 the Sole address and key to the card:
@@ -68,6 +68,14 @@ the clusters saved on Sole's Vibe page; both start Sole's continuous radio.
 When nothing is playing, the record's label starts the selected mix. Schedule
 times follow Sole's timezone (`TZ` in `.env`), not Home Assistant's.
 
+## Liked playlists
+
+Mark a playlist as a favorite in Music Assistant. With the same Sole playback
+key, the card shows **Liked playlists** and refreshes the list every minute.
+The panel stays hidden until you have a favorite. Tap a playlist to replace
+the queue and stop continuous radio on Sole’s playback player. Set that player
+to match the card’s Home Assistant entity if you want to control it from the deck.
+
 ## Controls
 
 - Previous and next track
@@ -93,6 +101,7 @@ perma-skips the shown track.
 | `name` | player's friendly name | Label above the sleeve. |
 | `show_volume` | `true` | Show the volume slider and mute button. |
 | `show_schedules` | `true` | Show Sole schedules when `sole_url` and a key are set. |
+| `show_playlists` | `true` | Show Music Assistant favorite playlists independently of schedules. |
 | `sole_url` | none | Sole's base URL, e.g. `https://sole.example.com`. |
 | `sole_token` | none | A Sole playback key. |
 | `sole_token_entity` | none | An `input_text` entity containing a playback key, used when `sole_token` is empty. |

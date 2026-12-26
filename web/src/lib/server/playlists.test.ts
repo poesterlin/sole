@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createPlaylistWithTracks } from './playlists';
+import { createPlaylistWithTracks, readLikedPlaylists } from './playlists';
 
 test('creates a playlist and adds the displayed track order to its library ID', async () => {
 	const calls: Array<{ command: string; args?: Record<string, unknown> }> = [];
@@ -27,4 +27,18 @@ test('does not submit tracks when Music Assistant returns no playlist ID', async
 	await expect(createPlaylistWithTracks(async () => { calls++; return {}; },
 		'Evening', ['library://track/7'])).rejects.toThrow('did not return a playlist ID');
 	expect(calls).toBe(1);
+});
+
+test('liked playlists expose thumbnail proxy paths and omit unavailable artwork', async () => {
+	const playlists = await readLikedPlaylists(async () => [
+		{ item_id: 1, name: 'Mix', metadata: { images: [
+			{ type: 'fanart', proxy_id: 'backdrop' },
+			{ type: 'thumb', proxy_id: 'cover', path: '/private/file.jpg' }
+		] } },
+		{ item_id: 2, name: 'No art', image: 'https://example.com/image.jpg' }
+	]);
+	expect(playlists).toEqual([
+		{ id: '1', name: 'Mix', cover: '/imageproxy/cover' },
+		{ id: '2', name: 'No art' }
+	]);
 });

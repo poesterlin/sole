@@ -57,6 +57,7 @@ function isExternalPlaybackRequest(event: Parameters<Handle>[0]['event']): boole
 	// perma-skips the track it shows.
 	return (
 		pathname === '/api/play-vibe' ||
+		pathname === '/api/liked-playlists' ||
 		pathname === '/api/now-playing-track' ||
 		(pathname === '/api/cover' && event.request.method === 'GET')
 	);
@@ -65,7 +66,7 @@ function isExternalPlaybackRequest(event: Parameters<Handle>[0]['event']): boole
 // The Home Assistant card runs on the HA origin, not Sole's. Its playback key
 // travels in the Authorization header (not a cookie), so a wildcard origin is
 // safe and lets the dashboard read schedules and start playback.
-const CORS_PATHS = new Set(['/api/play-vibe', '/api/cover', '/api/now-playing-track']);
+const CORS_PATHS = new Set(['/api/play-vibe', '/api/liked-playlists', '/api/cover', '/api/now-playing-track']);
 
 function corsHeaders(): Headers {
 	const headers = new Headers();
